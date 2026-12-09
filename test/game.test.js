@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { openDb, setSettings } = require('../src/db');
-const { startRun, submitAnswer, leaderboard } = require('../src/game');
+const { startRun, startQuestion, submitAnswer, leaderboard } = require('../src/game');
 
 function seed(db, items) { // items: [{q, a, tier}]
   const ids = {};
@@ -23,7 +23,8 @@ test('full_run_scores_by_tier', () => {
   const ans = { Q1: 'a1', Q2: 'a2' };
   let r = submitAnswer(db, run.runId, ans[run.question.text], T0 + 1000);
   assert.strictEqual(r.done, false);
-  r = submitAnswer(db, run.runId, ans[r.next.text], T0 + 2000);
+  const q2 = startQuestion(db, run.runId, T0 + 1500);
+  r = submitAnswer(db, run.runId, ans[q2.question.text], T0 + 2000);
   assert.strictEqual(r.done, true);
   assert.strictEqual(r.score, 115);
   assert.strictEqual(r.next, null);
@@ -110,4 +111,69 @@ test('leaderboard_sorted_desc', () => {
     submitAnswer(db, run.runId, ans, T0 + 1);
   }
   assert.deepStrictEqual(leaderboard(db).map(r => r.name), ['high', 'low']);
+});
+
+function twoQ() {
+  const db = openDb(':memory:');
+  seed(db, [{ q: 'Q1', a: 'a1', tier: 4 }, { q: 'Q2', a: 'a2', tier: 4 }]);
+  setSettings(db, { questionsPerRound: 2 });
+  return db;
+}
+const ANS = { Q1: 'a1', Q2: 'a2' };
+
+test('timer_starts_when_next_question_is_started_not_when_previous_is_scored', () => {
+  const db = twoQ();
+  const run = startRun(db, 'B', T0);
+  const r1 = submitAnswer(db, run.runId, ANS[run.question.text], T0 + 1000, { index: 0 });
+  assert.strictEqual(r1.next.text, undefined); // Fragetext erst nach startQuestion
+  const q = startQuestion(db, run.runId, T0 + 100_000); // Spieler las 100 s das Ergebnis
+  assert.strictEqual(q.remainingMs, 25000);
+  const r2 = submitAnswer(db, run.runId, ANS[q.question.text], T0 + 120_000, { index: 1 });
+  assert.strictEqual(r2.result.points, 100);
+});
+
+test('answer_before_next_question_started_is_409', () => {
+  const db = twoQ();
+  const run = startRun(db, 'B', T0);
+  submitAnswer(db, run.runId, 'x', T0 + 1, { index: 0 });
+  assert.throws(() => submitAnswer(db, run.runId, 'a1', T0 + 2, { index: 1 }), e => e.status === 409);
+});
+
+test('retry_of_same_index_returns_cached_result_without_double_scoring', () => {
+  const db = twoQ();
+  const run = startRun(db, 'B', T0);
+  const a = submitAnswer(db, run.runId, ANS[run.question.text], T0 + 1, { index: 0 });
+  const b = submitAnswer(db, run.runId, ANS[run.question.text], T0 + 2, { index: 0 });
+  assert.deepStrictEqual(b, a);
+  const q = startQuestion(db, run.runId, T0 + 3);
+  const c = submitAnswer(db, run.runId, ANS[q.question.text], T0 + 4, { index: 1 });
+  assert.strictEqual(c.score, 200);
+  assert.throws(() => submitAnswer(db, run.runId, 'a1', T0 + 5, { index: 0 }), e => e.status === 409);
+});
+
+test('startQuestion_is_idempotent', () => {
+  const db = twoQ();
+  const run = startRun(db, 'B', T0);
+  submitAnswer(db, run.runId, 'x', T0 + 1, { index: 0 });
+  const a = startQuestion(db, run.runId, T0 + 1000);
+  const b = startQuestion(db, run.runId, T0 + 6000);
+  assert.strictEqual(a.question.text, b.question.text);
+  assert.strictEqual(b.remainingMs, 20000);
+});
+
+test('expired_flag_scores_zero_even_if_text_matches', () => {
+  const db = twoQ();
+  const run = startRun(db, 'B', T0);
+  const r = submitAnswer(db, run.runId, ANS[run.question.text], T0 + 25000, { index: 0, expired: true });
+  assert.strictEqual(r.result.points, 0);
+  assert.strictEqual(r.result.timedOut, true);
+  assert.strictEqual(db.prepare('SELECT COUNT(*) c FROM unmatched').get().c, 0);
+});
+
+test('deleted_question_during_run_does_not_crash', () => {
+  const db = twoQ();
+  const run = startRun(db, 'B', T0);
+  db.prepare('DELETE FROM questions').run();
+  const r = submitAnswer(db, run.runId, 'whatever', T0 + 1, { index: 0 });
+  assert.strictEqual(r.result.points, 0);
 });

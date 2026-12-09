@@ -104,3 +104,24 @@ test('bad_json_is_400', async () => {
   assert.strictEqual((await t.api('POST', '/api/runs', '{nope')).status, 400);
   t.close();
 });
+
+test('next_route_starts_next_question', async () => {
+  const t = await setup();
+  for (const x of ['A', 'B']) await t.ed('POST', '/api/editor/questions', { text: x, answers: [{ text: 'a', variants: '', tier: 0 }] });
+  await t.ed('PUT', '/api/editor/settings', { questionsPerRound: 2 });
+  const start = (await t.api('POST', '/api/runs', { name: 'A' })).json;
+  const r = (await t.api('POST', `/api/runs/${start.runId}/answer`, { text: 'a', index: 0 })).json;
+  assert.strictEqual(r.done, false);
+  const n = await t.api('POST', `/api/runs/${start.runId}/next`);
+  assert.strictEqual(n.status, 200);
+  assert.strictEqual(n.json.question.index, 1);
+  t.close();
+});
+
+test('shrinking_tiers_below_used_tier_is_400', async () => {
+  const t = await setup();
+  await t.ed('POST', '/api/editor/questions', { text: 'Q', answers: [{ text: 'a', variants: '', tier: 4 }] });
+  const tiers = [{ name: 'a', points: 1 }, { name: 'b', points: 2 }, { name: 'c', points: 3 }];
+  assert.strictEqual((await t.ed('PUT', '/api/editor/settings', { tiers })).status, 400);
+  t.close();
+});

@@ -3,7 +3,7 @@ const panels = ['start', 'question', 'result', 'end'];
 const show = name => panels.forEach(p => { $(p).hidden = p !== name; });
 const setError = msg => { $('error').textContent = msg || ''; };
 
-let run = null, deadline = 0, timer = null, busy = false, pending = null, score = 0;
+let run = null, curIndex = 0, deadline = 0, timer = null, busy = false, pending = null, score = 0;
 
 async function api(method, path, body) {
   let res;
@@ -27,6 +27,7 @@ async function showStart() {
 
 function showQuestion(index, text, remainingMs) {
   setError('');
+  curIndex = index;
   $('progress').textContent = `Frage ${index + 1} / ${run.total} · ${score} Punkte`;
   $('qtext').textContent = text;
   $('answer').value = '';
@@ -43,18 +44,19 @@ function tick() {
   const left = Math.max(0, deadline - Date.now());
   $('barfill').style.width = (left / (run.seconds * 1000) * 100) + '%';
   $('secs').textContent = Math.ceil(left / 1000) + ' s';
-  if (left === 0) send();
+  if (left === 0) send(true);
 }
 
-async function send() {
+async function send(expired = false) {
   if (busy) return;
   busy = true;
   clearInterval(timer);
   try {
-    const r = await api('POST', `/api/runs/${run.runId}/answer`, { text: $('answer').value });
+    const r = await api('POST', `/api/runs/${run.runId}/answer`, { text: expired ? '' : $('answer').value, index: curIndex, expired });
+    busy = false;
     score = r.score;
     pending = r;
-    $('rtext').textContent = r.result.timedOut ? 'Zeit abgelaufen' : r.result.matchedText ? `${r.result.matchedText} – ${r.result.tierName}` : 'Nicht gefunden';
+    $('rtext').textContent = r.result.timedOut ? 'Zeit abgelaufen' : r.result.matchedText ? r.result.matchedText + (r.result.tierName ? ' – ' + r.result.tierName : '') : 'Nicht gefunden';
     $('rpoints').textContent = `+${r.result.points} Punkte`;
     $('rscore').textContent = `Gesamt: ${r.score}`;
     $('next').textContent = r.done ? 'Ergebnis' : 'Weiter';
@@ -66,11 +68,16 @@ async function send() {
   }
 }
 
-function next() {
-  if (!pending) return;
-  const r = pending; pending = null;
-  if (r.done) { $('final').textContent = `${r.score} Punkte`; show('end'); return; }
-  showQuestion(r.next.index, r.next.text, r.remainingMs);
+async function next() {
+  if (!pending || busy) return;
+  const r = pending;
+  if (r.done) { pending = null; $('final').textContent = `${r.score} Punkte`; show('end'); return; }
+  busy = true;
+  try {
+    const q = await api('POST', `/api/runs/${run.runId}/next`);
+    pending = null;
+    showQuestion(q.question.index, q.question.text, q.remainingMs);
+  } catch (e) { setError(e.message); busy = false; }
 }
 
 async function start() {
@@ -85,7 +92,7 @@ async function start() {
 
 $('go').onclick = start;
 $('name').onkeydown = e => { if (e.key === 'Enter') start(); };
-$('send').onclick = send;
+$('send').onclick = () => send();
 $('answer').onkeydown = e => { if (e.key === 'Enter') send(); };
 $('next').onclick = next;
 $('again').onclick = showStart;

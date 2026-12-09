@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { openDb, getSettings, setSettings } = require('./db');
 const { matchAnswer } = require('./match');
-const { startRun, submitAnswer, leaderboard } = require('./game');
+const { startRun, startQuestion, submitAnswer, leaderboard } = require('./game');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const MAX_BODY = 100 * 1024;
@@ -40,7 +40,7 @@ function checkQuestion(body, tierCount) {
   return { text, answers };
 }
 
-function checkSettings(b) {
+function checkSettings(db, b) {
   const out = {};
   const int = (k, min, max) => {
     if (!(k in b)) return;
@@ -57,6 +57,8 @@ function checkSettings(b) {
         throw fail(400, 'Ungültige Stufe');
       return { name: t.name.trim(), points: t.points };
     });
+    const maxTier = db.prepare('SELECT MAX(tier) AS m FROM answers').get().m;
+    if (maxTier !== null && maxTier >= out.tiers.length) throw fail(400, `Es gibt noch Antworten mit Stufe ${maxTier + 1}; erst diese ändern`);
   }
   return out;
 }
@@ -80,7 +82,12 @@ function createServer(db, { editorPassword }) {
 
   const routes = [
     ['POST', /^\/api\/runs$/, async (req) => startRun(db, (await readJson(req)).name)],
-    ['POST', /^\/api\/runs\/([\w-]+)\/answer$/, async (req, m) => submitAnswer(db, m[1], (await readJson(req)).text)],
+    ['POST', /^\/api\/runs\/([\w-]+)\/answer$/, async (req, m) => {
+      const b = await readJson(req);
+      if (b.index !== undefined && !Number.isInteger(b.index)) throw fail(400, 'index muss eine ganze Zahl sein');
+      return submitAnswer(db, m[1], b.text, Date.now(), { index: b.index, expired: b.expired === true });
+    }],
+    ['POST', /^\/api\/runs\/([\w-]+)\/next$/, async (req, m) => { req.resume(); return startQuestion(db, m[1]); }],
     ['GET', /^\/api\/leaderboard$/, async () => leaderboard(db)],
     ['GET', /^\/api\/config$/, async () => { const s = getSettings(db); return { secondsPerQuestion: s.secondsPerQuestion, tiers: s.tiers }; }],
     ['GET', /^\/api\/editor\/questions$/, async () => {
@@ -105,7 +112,7 @@ function createServer(db, { editorPassword }) {
       'SELECT u.id, u.question_id, q.text AS question, u.input, u.count FROM unmatched u JOIN questions q ON q.id=u.question_id ORDER BY u.count DESC, u.id').all(), true],
     ['DELETE', /^\/api\/editor\/unmatched\/(\d+)$/, async (req, m) => { db.prepare('DELETE FROM unmatched WHERE id=?').run(Number(m[1])); return { ok: true }; }, true],
     ['GET', /^\/api\/editor\/settings$/, async () => getSettings(db), true],
-    ['PUT', /^\/api\/editor\/settings$/, async (req) => { setSettings(db, checkSettings(await readJson(req))); return getSettings(db); }, true],
+    ['PUT', /^\/api\/editor\/settings$/, async (req) => { setSettings(db, checkSettings(db, await readJson(req))); return getSettings(db); }, true],
   ];
 
   function serveStatic(pathname, res) {
