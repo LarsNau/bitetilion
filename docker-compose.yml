@@ -1,0 +1,29 @@
+services:
+  bitetilion:
+    build: .
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      EDITOR_PASSWORD: ${EDITOR_PASSWORD:?EDITOR_PASSWORD setzen}
+      DATABASE_URL: postgres://bitetilion:${POSTGRES_PASSWORD:-bitetilion}@db:5432/bitetilion
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: bitetilion
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bitetilion}
+      POSTGRES_DB: bitetilion
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bitetilion"]
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+volumes:
+  pgdata:
