@@ -2,16 +2,28 @@
 
 Lokales Krillion-artiges Quiz: 7 Fragen pro Runde, 25 s pro Frage, je seltener die Antwort, desto mehr Punkte.
 
-## Starten (Windows, PowerShell)
+## Starten mit Docker (Linux)
+
+```sh
+EDITOR_PASSWORD=dein-passwort docker compose up -d --build
+```
+
+Startet App und Postgres. Spiel auf `http://<IP>:3000`. Optional: `PORT` (Host-Port) und `POSTGRES_PASSWORD`.
+
+## Starten ohne Docker (Windows, PowerShell)
+
+Braucht eine laufende Postgres-Datenbank.
 
 ```powershell
 $env:EDITOR_PASSWORD = "dein-passwort"
+$env:DATABASE_URL = "postgres://user:pass@localhost:5432/bitetilion"
+npm install
 npm start
 ```
 
 - Spiel: `http://<IP-deines-PCs>:3000` (IP mit `ipconfig` nachsehen). Auf dem PC selbst: `http://localhost:3000`.
 - Editor: `/editor.html` (Passwort wie oben). Dort Fragen, Antworten, Seltenheitsstufen und Einstellungen pflegen.
-- Optional: `PORT` und `DB_PATH` als Umgebungsvariablen.
+- Optional: `PORT` als Umgebungsvariable.
 
 ## Tippfehler-Toleranz
 
@@ -23,12 +35,13 @@ Beim ersten Start fragt Windows, ob Node.js im Netzwerk erlaubt sein soll: „Pr
 
 ## Daten
 
-Alles liegt in `data/bitetilion.db`. Diese Datei sichern, um Fragen und Bestenliste zu behalten.
+Alles liegt in Postgres (`DATABASE_URL`). Mit Docker im Volume `pgdata`. Sichern z. B. mit `docker compose exec db pg_dump -U bitetilion bitetilion > backup.sql`.
 
 ## Tests
 
 ```powershell
+$env:TEST_DATABASE_URL = "postgres://postgres:postgres@localhost:5432/postgres"
 npm test
 ```
 
-Läuft ohne zusätzliche Pakete (Node 24).
+Jeder Test legt ein eigenes Schema in dieser Datenbank an (Node 24).

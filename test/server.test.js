@@ -1,10 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { openDb } = require('../src/db');
+const { testDb } = require('./pg');
 const { createServer } = require('../src/server');
 
 async function setup() {
-  const db = openDb(':memory:');
+  const db = await testDb();
   const server = createServer(db, { editorPassword: 'pw' });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -18,7 +18,7 @@ async function setup() {
     return { status: res.status, json, text };
   };
   const ed = (m, p, b) => api(m, p, b, { 'x-editor-password': 'pw' });
-  return { db, server, api, ed, close: () => server.close() };
+  return { db, server, api, ed, close: () => { server.close(); db.end(); } };
 }
 const Q = { text: 'Hauptstadt?', answers: [{ text: 'Berlin', variants: 'berlin city', tier: 3 }] };
 

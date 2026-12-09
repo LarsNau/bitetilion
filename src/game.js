@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { getSettings } = require('./db');
+const { getSettings, all } = require('./db');
 const { matchAnswer, normalize } = require('./match');
 
 const GRACE_MS = 1500; // Latenz-Toleranz zusätzlich zur Frist
@@ -18,10 +18,10 @@ function shuffle(arr) {
   return arr;
 }
 
-function startRun(db, name, now = Date.now()) {
+async function startRun(db, name, now = Date.now()) {
   for (const [id, r] of runs) if (now - r.created > MAX_AGE_MS) runs.delete(id);
-  const s = getSettings(db);
-  const usable = db.prepare('SELECT id, text FROM questions WHERE id IN (SELECT question_id FROM answers)').all();
+  const s = await getSettings(db);
+  const usable = await all(db, 'SELECT id, text FROM questions WHERE id IN (SELECT question_id FROM answers)');
   if (!usable.length) throw httpError(409, 'Keine Fragen vorhanden');
   const questions = shuffle(usable).slice(0, Math.min(s.questionsPerRound, usable.length));
   const runId = crypto.randomUUID();
@@ -38,11 +38,11 @@ function startRun(db, name, now = Date.now()) {
   };
 }
 
-function startQuestion(db, runId, now = Date.now()) {
+async function startQuestion(db, runId, now = Date.now()) {
   const run = runs.get(runId);
   if (!run) throw httpError(404, 'Runde nicht gefunden');
   if (run.done) throw httpError(409, 'Runde ist bereits beendet');
-  const ms = getSettings(db).secondsPerQuestion * 1000;
+  const ms = (await getSettings(db)).secondsPerQuestion * 1000;
   if (run.deadline === null) run.deadline = now + ms + GRACE_MS;
   return {
     question: { index: run.idx, text: run.questions[run.idx].text },
@@ -55,19 +55,26 @@ function startQuestion(db, runId, now = Date.now()) {
 function submitAnswer(db, runId, text, now = Date.now(), opts = {}) {
   const run = runs.get(runId);
   if (!run) throw httpError(404, 'Runde nicht gefunden');
+  // Antworten einer Runde nacheinander verarbeiten, sonst zählen parallele Submits doppelt
+  const p = (run.queue ?? Promise.resolve()).then(() => answer(db, run, text, now, opts));
+  run.queue = p.catch(() => {});
+  return p;
+}
+
+async function answer(db, run, text, now, opts) {
   if (opts.index !== undefined && opts.index !== run.idx) {
     if (opts.index === run.idx - 1 && run.last) return run.last;
     throw httpError(409, 'Falsche Frage');
   }
   if (run.done) throw httpError(409, 'Runde ist bereits beendet');
   if (run.deadline === null) throw httpError(409, 'Frage wurde noch nicht gestartet');
-  const s = getSettings(db);
+  const s = await getSettings(db);
   const q = run.questions[run.idx];
   const input = String(text ?? '').trim().slice(0, 100);
   const timedOut = Boolean(opts.expired) || now > run.deadline;
   let points = 0, tierName = null, matchedText = null;
   if (!timedOut && input) {
-    const answers = db.prepare('SELECT id, text, variants, tier FROM answers WHERE question_id = ?').all(q.id);
+    const answers = await all(db, 'SELECT id, text, variants, tier FROM answers WHERE question_id = $1', [q.id]);
     const hit = matchAnswer(input, answers, s.fuzzy);
     if (hit) {
       const tier = s.tiers[hit.tier];
@@ -77,7 +84,7 @@ function submitAnswer(db, runId, text, now = Date.now(), opts = {}) {
     } else if (normalize(input)) {
       // Schreibweisen zusammenfassen (Groß-/Kleinschreibung, Satzzeichen)
       // Frage kann inzwischen gelöscht sein: dann nichts speichern
-      db.prepare('INSERT INTO unmatched(question_id, input, count) SELECT ?,?,1 WHERE EXISTS (SELECT 1 FROM questions WHERE id = ?) ON CONFLICT(question_id, input) DO UPDATE SET count = count + 1').run(q.id, normalize(input), q.id);
+      await db.query('INSERT INTO unmatched(question_id, input, count) SELECT $1::int, $2::text, 1 WHERE EXISTS (SELECT 1 FROM questions WHERE id = $1) ON CONFLICT(question_id, input) DO UPDATE SET count = unmatched.count + 1', [q.id, normalize(input)]);
     }
   }
   run.score += points;
@@ -85,7 +92,7 @@ function submitAnswer(db, runId, text, now = Date.now(), opts = {}) {
   const result = { points, tierName, matchedText, timedOut };
   if (run.idx >= run.questions.length) {
     run.done = true;
-    db.prepare('INSERT INTO runs(name, score, finished_at) VALUES (?,?,?)').run(run.name, run.score, new Date(now).toISOString());
+    await db.query('INSERT INTO runs(name, score, finished_at) VALUES ($1,$2,$3)', [run.name, run.score, new Date(now).toISOString()]);
     return (run.last = { result, score: run.score, done: true, next: null });
   }
   run.deadline = null; // Frist der nächsten Frage startet erst mit startQuestion
@@ -93,7 +100,7 @@ function submitAnswer(db, runId, text, now = Date.now(), opts = {}) {
 }
 
 function leaderboard(db, limit = 10) {
-  return db.prepare('SELECT name, score FROM runs ORDER BY score DESC, id ASC LIMIT ?').all(limit);
+  return all(db, 'SELECT name, score FROM runs ORDER BY score DESC, id ASC LIMIT $1', [limit]);
 }
 
 module.exports = { startRun, startQuestion, submitAnswer, leaderboard };
