@@ -27,7 +27,7 @@ test('full_run_scores_by_tier', () => {
   assert.strictEqual(r.done, true);
   assert.strictEqual(r.score, 115);
   assert.strictEqual(r.next, null);
-  assert.deepStrictEqual(leaderboard(db), [{ name: 'Anna', score: 115 }]);
+  assert.deepStrictEqual(leaderboard(db).map(r => ({ ...r })), [{ name: 'Anna', score: 115 }]);
 });
 
 test('unknown_answer_scores_zero_and_is_recorded', () => {
