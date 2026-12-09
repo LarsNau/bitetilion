@@ -1,0 +1,106 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { openDb } = require('../src/db');
+const { createServer } = require('../src/server');
+
+async function setup() {
+  const db = openDb(':memory:');
+  const server = createServer(db, { editorPassword: 'pw' });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const api = async (method, path, body, headers = {}) => {
+    const res = await fetch(base + path, {
+      method, headers: { 'content-type': 'application/json', ...headers },
+      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    const text = await res.text();
+    let json = null; try { json = JSON.parse(text); } catch {}
+    return { status: res.status, json, text };
+  };
+  const ed = (m, p, b) => api(m, p, b, { 'x-editor-password': 'pw' });
+  return { db, server, api, ed, close: () => server.close() };
+}
+const Q = { text: 'Hauptstadt?', answers: [{ text: 'Berlin', variants: 'berlin city', tier: 3 }] };
+
+test('editor_requires_password', async () => {
+  const t = await setup();
+  assert.strictEqual((await t.api('GET', '/api/editor/questions')).status, 401);
+  assert.strictEqual((await t.api('GET', '/api/editor/questions', undefined, { 'x-editor-password': 'bad' })).status, 401);
+  assert.strictEqual((await t.ed('GET', '/api/editor/questions')).status, 200);
+  t.close();
+});
+
+test('create_question_then_play_full_run_over_http', async () => {
+  const t = await setup();
+  assert.strictEqual((await t.ed('POST', '/api/editor/questions', Q)).status, 201);
+  const start = (await t.api('POST', '/api/runs', { name: 'Anna' })).json;
+  assert.strictEqual(start.total, 1);
+  assert.strictEqual(start.question.text, 'Hauptstadt?');
+  const r = (await t.api('POST', `/api/runs/${start.runId}/answer`, { text: 'Berlin' })).json;
+  assert.strictEqual(r.result.points, 85);
+  assert.strictEqual(r.done, true);
+  assert.strictEqual((await t.api('POST', `/api/runs/${start.runId}/answer`, { text: 'Berlin' })).status, 409);
+  const lb = (await t.api('GET', '/api/leaderboard')).json;
+  assert.deepStrictEqual(lb, [{ name: 'Anna', score: 85 }]);
+  t.close();
+});
+
+test('put_question_replaces_answers_and_clears_matching_unmatched', async () => {
+  const t = await setup();
+  const id = (await t.ed('POST', '/api/editor/questions', Q)).json.id;
+  const start = (await t.api('POST', '/api/runs', { name: 'A' })).json;
+  await t.api('POST', `/api/runs/${start.runId}/answer`, { text: 'Hamburg' });
+  assert.strictEqual((await t.ed('GET', '/api/editor/unmatched')).json.length, 1);
+  const put = await t.ed('PUT', `/api/editor/questions/${id}`, { text: 'Q2', answers: [{ text: 'Hamburg', variants: '', tier: 0 }] });
+  assert.strictEqual(put.status, 200);
+  const list = (await t.ed('GET', '/api/editor/questions')).json;
+  assert.strictEqual(list[0].text, 'Q2');
+  assert.strictEqual(list[0].answers.length, 1);
+  assert.strictEqual(list[0].answers[0].text, 'Hamburg');
+  assert.strictEqual((await t.ed('GET', '/api/editor/unmatched')).json.length, 0);
+  t.close();
+});
+
+test('invalid_tier_is_400', async () => {
+  const t = await setup();
+  const bad = { text: 'Q', answers: [{ text: 'a', variants: '', tier: 9 }] };
+  assert.strictEqual((await t.ed('POST', '/api/editor/questions', bad)).status, 400);
+  assert.strictEqual((await t.ed('POST', '/api/editor/questions', { text: '', answers: [] })).status, 400);
+  t.close();
+});
+
+test('oversized_body_is_413', async () => {
+  const t = await setup();
+  const r = await t.api('POST', '/api/runs', JSON.stringify({ name: 'x'.repeat(200_000) }));
+  assert.strictEqual(r.status, 413);
+  t.close();
+});
+
+test('static_path_traversal_blocked', async () => {
+  const t = await setup();
+  const r = await fetch(t.server ? `http://127.0.0.1:${t.server.address().port}/..%2fsrc%2fdb.js` : '');
+  assert.strictEqual(r.status, 404);
+  const r2 = await fetch(`http://127.0.0.1:${t.server.address().port}/../src/db.js`);
+  assert.strictEqual(r2.status, 404);
+  t.close();
+});
+
+test('start_run_without_questions_is_409', async () => {
+  const t = await setup();
+  assert.strictEqual((await t.api('POST', '/api/runs', { name: 'A' })).status, 409);
+  t.close();
+});
+
+test('settings_roundtrip_and_validation', async () => {
+  const t = await setup();
+  assert.strictEqual((await t.ed('PUT', '/api/editor/settings', { questionsPerRound: 0 })).status, 400);
+  assert.strictEqual((await t.ed('PUT', '/api/editor/settings', { questionsPerRound: 3 })).status, 200);
+  assert.strictEqual((await t.ed('GET', '/api/editor/settings')).json.questionsPerRound, 3);
+  t.close();
+});
+
+test('bad_json_is_400', async () => {
+  const t = await setup();
+  assert.strictEqual((await t.api('POST', '/api/runs', '{nope')).status, 400);
+  t.close();
+});
