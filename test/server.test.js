@@ -125,3 +125,16 @@ test('shrinking_tiers_below_used_tier_is_400', async () => {
   assert.strictEqual((await t.ed('PUT', '/api/editor/settings', { tiers })).status, 400);
   t.close();
 });
+
+test('non_object_json_body_is_400', async () => {
+  const t = await setup();
+  for (const b of ['null', '[]', '"x"', '5']) assert.strictEqual((await t.api('POST', '/api/runs', b)).status, 400, b);
+  assert.strictEqual((await t.ed('PUT', '/api/editor/settings', 'null')).status, 400);
+  t.close();
+});
+
+test('question_without_answers_is_400', async () => {
+  const t = await setup();
+  assert.strictEqual((await t.ed('POST', '/api/editor/questions', { text: 'Q', answers: [] })).status, 400);
+  t.close();
+});

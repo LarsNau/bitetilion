@@ -80,7 +80,10 @@ async function next() {
   } catch (e) { setError(e.message); busy = false; }
 }
 
+let starting = false;
 async function start() {
+  if (starting) return;
+  starting = true;
   const name = $('name').value;
   localStorage.setItem('name', name);
   try {
@@ -88,6 +91,7 @@ async function start() {
     score = 0;
     showQuestion(0, run.question.text, run.remainingMs);
   } catch (e) { setError(e.message); }
+  starting = false;
 }
 
 $('go').onclick = start;

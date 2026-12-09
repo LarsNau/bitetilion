@@ -13,6 +13,10 @@ npm start
 - Editor: `/editor.html` (Passwort wie oben). Dort Fragen, Antworten, Seltenheitsstufen und Einstellungen pflegen.
 - Optional: `PORT` und `DB_PATH` als Umgebungsvariablen.
 
+## Tippfehler-Toleranz
+
+Wörter ab 5 Buchstaben dürfen 1 Tippfehler haben, ab 9 Buchstaben 2. Sehr ähnliche Antworten (z. B. Gambia und Zambia) können dadurch verwechselt werden. Dann in den Editor-Einstellungen „Tippfehler tolerieren“ ausschalten.
+
 ## Firewall
 
 Beim ersten Start fragt Windows, ob Node.js im Netzwerk erlaubt sein soll: „Private Netzwerke“ zulassen. Sonst erreichen Freunde den Server nicht.

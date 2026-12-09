@@ -177,3 +177,23 @@ test('deleted_question_during_run_does_not_crash', () => {
   const r = submitAnswer(db, run.runId, 'whatever', T0 + 1, { index: 0 });
   assert.strictEqual(r.result.points, 0);
 });
+
+test('unmatched_groups_case_and_punctuation_variants', () => {
+  const db = openDb(':memory:');
+  seed(db, [{ q: 'Q1', a: 'a1', tier: 0 }]);
+  for (const t of ['Paris', 'paris', 'Paris!']) {
+    const run = startRun(db, 'B', T0);
+    submitAnswer(db, run.runId, t, T0 + 1, { index: 0 });
+  }
+  const rows = db.prepare('SELECT input,count FROM unmatched').all();
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].count, 3);
+});
+
+test('punctuation_only_input_is_not_recorded', () => {
+  const db = openDb(':memory:');
+  seed(db, [{ q: 'Q1', a: 'a1', tier: 0 }]);
+  const run = startRun(db, 'B', T0);
+  submitAnswer(db, run.runId, '!!!', T0 + 1, { index: 0 });
+  assert.strictEqual(db.prepare('SELECT COUNT(*) c FROM unmatched').get().c, 0);
+});

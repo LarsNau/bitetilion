@@ -20,7 +20,9 @@ function readJson(req) {
     req.on('end', () => {
       if (tooBig) return reject(fail(413, 'Anfrage zu groß'));
       if (!chunks.length) return resolve({});
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(fail(400, 'Ungültiges JSON')); }
+      let v; try { v = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return reject(fail(400, 'Ungültiges JSON')); }
+      if (v === null || typeof v !== 'object' || Array.isArray(v)) return reject(fail(400, 'JSON-Objekt erwartet'));
+      resolve(v);
     });
     req.on('error', reject);
   });
@@ -29,7 +31,7 @@ function readJson(req) {
 function checkQuestion(body, tierCount) {
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (text.length < 1 || text.length > 300) throw fail(400, 'Fragentext muss 1–300 Zeichen haben');
-  if (!Array.isArray(body.answers)) throw fail(400, 'answers fehlt');
+  if (!Array.isArray(body.answers) || !body.answers.length) throw fail(400, 'Mindestens eine Antwort nötig');
   const answers = body.answers.map(a => {
     const t = typeof a?.text === 'string' ? a.text.trim() : '';
     if (t.length < 1 || t.length > 100) throw fail(400, 'Antworttext muss 1–100 Zeichen haben');

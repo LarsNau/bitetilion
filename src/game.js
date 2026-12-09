@@ -1,6 +1,6 @@
 const crypto = require('node:crypto');
 const { getSettings } = require('./db');
-const { matchAnswer } = require('./match');
+const { matchAnswer, normalize } = require('./match');
 
 const GRACE_MS = 1500; // Latenz-Toleranz zusätzlich zur Frist
 const MAX_AGE_MS = 2 * 60 * 60 * 1000;
@@ -74,9 +74,10 @@ function submitAnswer(db, runId, text, now = Date.now(), opts = {}) {
       points = tier ? tier.points : 0;
       tierName = tier ? tier.name : null;
       matchedText = hit.text;
-    } else {
+    } else if (normalize(input)) {
+      // Schreibweisen zusammenfassen (Groß-/Kleinschreibung, Satzzeichen)
       // Frage kann inzwischen gelöscht sein: dann nichts speichern
-      db.prepare('INSERT INTO unmatched(question_id, input, count) SELECT ?,?,1 WHERE EXISTS (SELECT 1 FROM questions WHERE id = ?) ON CONFLICT(question_id, input) DO UPDATE SET count = count + 1').run(q.id, input, q.id);
+      db.prepare('INSERT INTO unmatched(question_id, input, count) SELECT ?,?,1 WHERE EXISTS (SELECT 1 FROM questions WHERE id = ?) ON CONFLICT(question_id, input) DO UPDATE SET count = count + 1').run(q.id, normalize(input), q.id);
     }
   }
   run.score += points;
