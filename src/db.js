@@ -9,7 +9,7 @@ const DEFAULTS = {
     { name: 'Schooler', points: 30 },
     { name: 'Rare', points: 60 },
     { name: 'Deep Cut', points: 85 },
-    { name: 'One in a Krillion', points: 100 },
+    { name: 'One in a Bitetilion', points: 100 },
   ],
 };
 
