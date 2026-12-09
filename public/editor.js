@@ -45,10 +45,9 @@ async function refresh() {
 function renderList() {
   $('list').replaceChildren(...(questions.length ? questions : [null]).map(q => {
     if (!q) return el('p', { className: 'muted', textContent: 'Noch keine Fragen.' });
-    const names = q.answers.map(a => a.text).join(', ');
     return el('div', { className: 'row' },
-      el('div', { style: 'flex:1', textContent: `${q.text}  (${q.answers.length}: ${names})` }),
-      el('button', { className: 'secondary', textContent: 'Bearbeiten', onclick: () => openForm(q) }),
+      el('div', { style: 'flex:1', textContent: `${q.text}  (${q.answerCount} Antworten)` }),
+      el('button', { className: 'secondary', textContent: 'Bearbeiten', onclick: () => openById(q.id) }),
       el('button', { className: 'danger', textContent: 'Löschen', onclick: () => del(q) }));
   }));
 }
@@ -72,6 +71,11 @@ function addAnswerRow(a = { text: '', variants: '', tier: 0 }) {
       el('button', { className: 'secondary', textContent: '✕', title: 'Entfernen', onclick: () => row.remove() })),
     el('textarea', { className: 'a-variants', rows: 2, placeholder: 'Schreibvarianten, eine pro Zeile', value: a.variants }));
   $('answers').append(row);
+}
+
+// Antworten werden nur für die eine geöffnete Frage geladen
+async function openById(id, extra) {
+  try { openForm(await api('GET', `/api/editor/questions/${id}`), extra); setError(''); } catch (e) { setError(e.message); }
 }
 
 function openForm(q, extra) {
@@ -103,10 +107,9 @@ async function save() {
 function renderUnmatched(rows) {
   $('unmatched').replaceChildren(...(rows.length ? rows : [null]).map(u => {
     if (!u) return el('p', { className: 'muted', textContent: 'Keine.' });
-    const q = questions.find(x => x.id === u.question_id);
     return el('div', { className: 'row' },
       el('div', { style: 'flex:1', textContent: `„${u.input}“ ×${u.count} – ${u.question}` }),
-      el('button', { className: 'secondary', textContent: 'Als Antwort', onclick: () => q && openForm(q, { text: u.input, variants: '', tier: 0 }) }),
+      el('button', { className: 'secondary', textContent: 'Als Antwort', onclick: () => openById(u.question_id, { text: u.input, variants: '', tier: 0 }) }),
       el('button', { className: 'secondary', textContent: 'Verwerfen', onclick: async () => { try { await api('DELETE', `/api/editor/unmatched/${u.id}`); await refresh(); } catch (e) { setError(e.message); } } }));
   }));
 }

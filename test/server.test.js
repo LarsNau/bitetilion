@@ -53,11 +53,23 @@ test('put_question_replaces_answers_and_clears_matching_unmatched', async () => 
   assert.strictEqual((await t.ed('GET', '/api/editor/unmatched')).json.length, 1);
   const put = await t.ed('PUT', `/api/editor/questions/${id}`, { text: 'Q2', answers: [{ text: 'Hamburg', variants: '', tier: 0 }] });
   assert.strictEqual(put.status, 200);
-  const list = (await t.ed('GET', '/api/editor/questions')).json;
-  assert.strictEqual(list[0].text, 'Q2');
-  assert.strictEqual(list[0].answers.length, 1);
-  assert.strictEqual(list[0].answers[0].text, 'Hamburg');
+  const one = (await t.ed('GET', `/api/editor/questions/${id}`)).json;
+  assert.strictEqual(one.text, 'Q2');
+  assert.strictEqual(one.answers.length, 1);
+  assert.strictEqual(one.answers[0].text, 'Hamburg');
   assert.strictEqual((await t.ed('GET', '/api/editor/unmatched')).json.length, 0);
+  t.close();
+});
+
+test('question_list_does_not_expose_answers', async () => {
+  const t = await setup();
+  const id = (await t.ed('POST', '/api/editor/questions', Q)).json.id;
+  const res = await t.ed('GET', '/api/editor/questions');
+  assert.deepStrictEqual(res.json, [{ id, text: 'Hauptstadt?', answerCount: 1 }]);
+  assert.ok(!res.text.includes('Berlin'));
+  assert.strictEqual((await t.ed('GET', `/api/editor/questions/${id}`)).json.answers[0].text, 'Berlin');
+  assert.strictEqual((await t.ed('GET', '/api/editor/questions/99999')).status, 404);
+  assert.strictEqual((await t.api('GET', `/api/editor/questions/${id}`)).status, 401);
   t.close();
 });
 

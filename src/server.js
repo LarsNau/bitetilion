@@ -89,10 +89,13 @@ function createServer(db, { editorPassword }) {
     ['POST', /^\/api\/runs\/([\w-]+)\/next$/, async (req, m) => { req.resume(); return startQuestion(db, m[1]); }],
     ['GET', /^\/api\/leaderboard$/, async () => leaderboard(db)],
     ['GET', /^\/api\/config$/, async () => { const s = await getSettings(db); return { secondsPerQuestion: s.secondsPerQuestion, tiers: s.tiers }; }],
-    ['GET', /^\/api\/editor\/questions$/, async () => {
-      const answers = await all(db, 'SELECT id,question_id,text,variants,tier FROM answers ORDER BY id');
-      return (await all(db, 'SELECT id,text FROM questions ORDER BY id'))
-        .map(q => ({ ...q, answers: answers.filter(a => a.question_id === q.id).map(({ question_id, ...a }) => ({ ...a })) }));
+    // Liste ohne Antworten: man sieht die Antworten nur der einen Frage, die man öffnet
+    ['GET', /^\/api\/editor\/questions$/, async () => all(db,
+      'SELECT q.id, q.text, (SELECT COUNT(*) FROM answers a WHERE a.question_id = q.id)::int AS "answerCount" FROM questions q ORDER BY q.id'), true],
+    ['GET', /^\/api\/editor\/questions\/(\d+)$/, async (req, m) => {
+      const q = await get(db, 'SELECT id, text FROM questions WHERE id=$1', [Number(m[1])]);
+      if (!q) throw fail(404, 'Frage nicht gefunden');
+      return { ...q, answers: await all(db, 'SELECT id, text, variants, tier FROM answers WHERE question_id=$1 ORDER BY id', [q.id]) };
     }, true],
     ['POST', /^\/api\/editor\/questions$/, async (req) => {
       const q = checkQuestion(await readJson(req), await tierCount());
