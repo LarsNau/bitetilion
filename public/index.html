@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bitetilion</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<h1>BITETILION</h1>
+<p id="error" class="error"></p>
+
+<section id="start">
+  <p>Gib bei jeder Frage eine Antwort ein. Je seltener, desto mehr Punkte.</p>
+  <label for="name" class="muted">Dein Name</label>
+  <input id="name" maxlength="20" autocomplete="off">
+  <button id="go">Tauchen</button>
+  <h3>Bestenliste</h3>
+  <ol id="board"></ol>
+  <p class="muted"><a href="editor.html">Editor</a></p>
+</section>
+
+<section id="question" hidden>
+  <div class="muted" id="progress"></div>
+  <div class="big" id="qtext"></div>
+  <div class="bar"><div id="barfill"></div></div>
+  <div class="muted" id="secs"></div>
+  <input id="answer" maxlength="100" autocomplete="off" placeholder="Antwort eingeben">
+  <button id="send">Antworten</button>
+</section>
+
+<section id="result" hidden>
+  <div class="big" id="rtext"></div>
+  <div id="rpoints"></div>
+  <div class="muted" id="rscore"></div>
+  <button id="next">Weiter</button>
+</section>
+
+<section id="end" hidden>
+  <div class="muted">Geschafft!</div>
+  <div class="big" id="final"></div>
+  <button id="again">Nochmal</button>
+</section>
+</main>
+<script src="play.js"></script></body></html>
