@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bitetilion – Editor</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<h1>EDITOR</h1>
+<p class="muted"><a href="index.html">← zum Spiel</a></p>
+<p id="error" class="error"></p>
+
+<section id="gate" hidden>
+  <label for="pw" class="muted">Editor-Passwort</label>
+  <input id="pw" type="password" autocomplete="off">
+  <button id="login">Anmelden</button>
+</section>
+
+<div id="app" hidden>
+  <section>
+    <h3>Fragen</h3>
+    <div id="list"></div>
+    <button id="new">Neue Frage</button>
+  </section>
+
+  <section id="form" hidden>
+    <h3 id="formtitle"></h3>
+    <label class="muted" for="qtext">Frage</label>
+    <input id="qtext" maxlength="300">
+    <p class="muted">Gültige Antworten (Varianten: eine pro Zeile)</p>
+    <div id="answers"></div>
+    <button id="addanswer" class="secondary">+ Antwort</button>
+    <div class="row"><button id="save">Speichern</button><button id="cancel" class="secondary">Abbrechen</button></div>
+  </section>
+
+  <section>
+    <h3>Eingaben ohne Treffer</h3>
+    <div id="unmatched"></div>
+  </section>
+
+  <section>
+    <h3>Einstellungen</h3>
+    <label class="muted" for="s-rounds">Fragen pro Runde</label><input id="s-rounds" type="number" min="1" max="50">
+    <label class="muted" for="s-secs">Sekunden pro Frage</label><input id="s-secs" type="number" min="5" max="120">
+    <label class="row"><input id="s-fuzzy" type="checkbox" style="width:auto"> Tippfehler tolerieren</label>
+    <p class="muted">Seltenheitsstufen (Name, Punkte)</p>
+    <div id="s-tiers"></div>
+    <button id="s-save">Einstellungen speichern</button>
+  </section>
+</div>
+</main>
+<script src="editor.js"></script></body></html>
